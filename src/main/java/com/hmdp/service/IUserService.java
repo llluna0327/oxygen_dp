@@ -17,5 +17,6 @@ import javax.servlet.http.HttpSession;
  */
 public interface IUserService extends IService<User> {
     Result sendCode(String phone);
-    Result login(LoginFormDTO loginFormDTO, HttpSession session);
+    Result login(LoginFormDTO loginFormDTO);
+    Result logout(String token);
 }

@@ -1,6 +1,7 @@
 package com.hmdp.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.core.bean.copier.CopyOptions;
 import cn.hutool.core.util.RandomUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hmdp.dto.LoginFormDTO;
@@ -17,10 +18,12 @@ import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
 import javax.servlet.http.HttpSession;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-import static com.hmdp.utils.RedisConstants.LOGIN_CODE_KEY;
-import static com.hmdp.utils.RedisConstants.LOGIN_CODE_TTL;
+import static com.hmdp.utils.RedisConstants.*;
 
 /**
  * <p>
@@ -65,14 +68,16 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     }
 
     @Override
-    public Result login(LoginFormDTO loginFormDTO, HttpSession session) {
+    public Result login(LoginFormDTO loginFormDTO) {
         //检验手机号
         String phone=loginFormDTO.getPhone();
         if(RegexUtils.isPhoneInvalid(phone)){
             return Result.fail("格式错误");
         }
 
-       String key=LOGIN_CODE_KEY + phone;String cachecode=stringRedisTemplate.opsForValue().get(key);
+        String key=LOGIN_CODE_KEY + phone;
+
+        String cachecode=stringRedisTemplate.opsForValue().get(key);
 
         //检验是否匹配
         if(cachecode == null || !cachecode.equals(loginFormDTO.getCode())){
@@ -87,20 +92,37 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
             user = createUserWithPhone(phone);
         }
 
-        //user转为dto，脱敏
-        //因为userdto的对象属性和user不一样，自动过滤
-        UserDTO userDTO= BeanUtil.copyProperties(user,UserDTO.class);
+        //生成随机token
+        String token= UUID.randomUUID().toString();
 
-        //保留session登陆状态
-        session.setAttribute("user",userDTO);
+        //user转为dto
+        UserDTO userDTO=BeanUtil.copyProperties(user,UserDTO.class);
 
+        //userdto转为map，stringredistemplete 只能存·字符串类型的
+        Map<String,Object>userMap=BeanUtil.beanToMap(
+                userDTO,
+                new HashMap<>(),
+                CopyOptions.create()
+                        .setIgnoreNullValue(true)
+                        .setFieldValueEditor((fieldName,fieldValue)->
+                            fieldValue==null?null:fieldValue.toString())
+        );
+        //拼接
+        String tokenKey=LOGIN_USER_KEY + token;
+
+        //保存信息到redis hash
+        stringRedisTemplate.opsForHash().putAll(tokenKey,userMap);
+        //设置有效期
+        stringRedisTemplate.expire(tokenKey,LOGIN_USER_TTL,TimeUnit.MINUTES);
+       //删除
         stringRedisTemplate.delete(key);
 
-        return Result.ok();
+
+        return Result.ok(token);
 
 
     }
-//手机号注册
+    //手机号注册
     private User createUserWithPhone(String phone) {
         User user=new User();
         user.setPhone(phone);
@@ -109,5 +131,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
                 + RandomUtil.randomString(10));
         save(user);
         return user;
+    }
+
+    @Override
+    public Result logout(String token){
+        ///删除redis的登录信息
+        stringRedisTemplate.delete(LOGIN_USER_KEY + token);
+        return Result.ok();
     }
 }

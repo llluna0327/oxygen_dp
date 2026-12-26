@@ -13,20 +13,12 @@ public class LoginInterceptor implements HandlerInterceptor {
     public boolean preHandle(HttpServletRequest request,
                              HttpServletResponse response,
                              Object handler)throws Exception{
-        //获取已有session，不存在时创建
-        HttpSession session=request.getSession(false);
 
-        //获取登录用户
-        UserDTO user=session == null ? null:(UserDTO)session.getAttribute("user");
-
-        //没登陆返回401，拦截请求
-        if(user==null){
+        //threadlocal中没有用户，未登录
+        if(UserHolder.getUser()==null){
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             return false;
         }
-
-        //保存用户到threadlocal
-        UserHolder.saveUser(user);
 
         return true;
 
