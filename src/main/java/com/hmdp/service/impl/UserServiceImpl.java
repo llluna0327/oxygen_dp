@@ -1,12 +1,16 @@
 package com.hmdp.service.impl;
 
+import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.RandomUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.hmdp.dto.LoginFormDTO;
 import com.hmdp.dto.Result;
+import com.hmdp.dto.UserDTO;
 import com.hmdp.entity.User;
 import com.hmdp.mapper.UserMapper;
 import com.hmdp.service.IUserService;
 import com.hmdp.utils.RegexUtils;
+import com.hmdp.utils.SystemConstants;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -44,5 +48,54 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
 
         //返回成功
         return Result.ok();
+    }
+
+    @Override
+    public Result login(LoginFormDTO loginFormDTO, HttpSession session) {
+        //检验手机号
+        String phone=loginFormDTO.getPhone();
+        if(RegexUtils.isPhoneInvalid(phone)){
+            return Result.fail("格式错误");
+        }
+
+        String cachecode=(String)session.getAttribute("code");
+        String cachephone=(String) session.getAttribute("phone");
+
+        //检验是否匹配
+        if(!phone.equals(cachephone)|| cachecode == null || !cachecode.equals(loginFormDTO.getCode())){
+            return Result.fail("验证码错误");
+        }
+
+        //根据手机号查用户
+        User user=lambdaQuery().eq(User::getPhone,phone).one();
+
+        //用户不存在，自动注册
+        if(user==null){
+            user = createUserWithPhone(phone);
+        }
+
+        //user转为dto，脱敏
+        //因为userdto的对象属性和user不一样，自动过滤
+        UserDTO userDTO= BeanUtil.copyProperties(user,UserDTO.class);
+
+        //保存信息
+        session.setAttribute("user",userDTO);
+
+        session.removeAttribute("phone");
+        session.removeAttribute("code");
+
+        return Result.ok();
+
+
+    }
+//手机号注册
+    private User createUserWithPhone(String phone) {
+        User user=new User();
+        user.setPhone(phone);
+        // 生成随机昵称
+        user.setNickName(SystemConstants.USER_NICK_NAME_PREFIX
+                + RandomUtil.randomString(10));
+        save(user);
+        return user;
     }
 }
