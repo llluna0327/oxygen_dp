@@ -12,9 +12,15 @@ import com.hmdp.service.IUserService;
 import com.hmdp.utils.RegexUtils;
 import com.hmdp.utils.SystemConstants;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
+import javax.annotation.Resource;
 import javax.servlet.http.HttpSession;
+import java.util.concurrent.TimeUnit;
+
+import static com.hmdp.utils.RedisConstants.LOGIN_CODE_KEY;
+import static com.hmdp.utils.RedisConstants.LOGIN_CODE_TTL;
 
 /**
  * <p>
@@ -29,8 +35,12 @@ import javax.servlet.http.HttpSession;
 @Service
 public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IUserService {
 
+    @Resource
+    private StringRedisTemplate stringRedisTemplate;
+
+
     @Override
-    public Result sendCode(String phone, HttpSession session) {
+    public Result sendCode(String phone) {
         //校验手机号格式
         if (RegexUtils.isPhoneInvalid(phone)) {
             return Result.fail("手机格式错误");
@@ -39,9 +49,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         //使用hutool生成6位随机数字验证码
         String code = RandomUtil.randomNumbers(6);
 
-        //保存验证码和手机号
-        session.setAttribute("code", code);
-        session.setAttribute("phone", phone);
+        //验证码存到redis，时间2分钟
+        stringRedisTemplate.opsForValue().set(
+                LOGIN_CODE_KEY + phone,
+                code,
+                LOGIN_CODE_TTL,
+                TimeUnit.MINUTES
+        );
 
         //模拟发送短信
         log.debug("发送短信验证码成功，验证码：{}", code);
@@ -58,11 +72,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
             return Result.fail("格式错误");
         }
 
-        String cachecode=(String)session.getAttribute("code");
-        String cachephone=(String) session.getAttribute("phone");
+       String key=LOGIN_CODE_KEY + phone;String cachecode=stringRedisTemplate.opsForValue().get(key);
 
         //检验是否匹配
-        if(!phone.equals(cachephone)|| cachecode == null || !cachecode.equals(loginFormDTO.getCode())){
+        if(cachecode == null || !cachecode.equals(loginFormDTO.getCode())){
             return Result.fail("验证码错误");
         }
 
@@ -78,11 +91,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         //因为userdto的对象属性和user不一样，自动过滤
         UserDTO userDTO= BeanUtil.copyProperties(user,UserDTO.class);
 
-        //保存信息
+        //保留session登陆状态
         session.setAttribute("user",userDTO);
 
-        session.removeAttribute("phone");
-        session.removeAttribute("code");
+        stringRedisTemplate.delete(key);
 
         return Result.ok();
 
